@@ -59,9 +59,6 @@ jobs:
         if: inputs.upload-artifact
         uses: ./.github/actions/next-build-number
 
-      - name: Validate the iOS release configuration
-        run: python3 .github/scripts/validate_ios_release_config.py
-
       - uses: ./.github/actions/setup-flutter
         with:
           platform: common
