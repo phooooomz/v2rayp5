@@ -1,21 +1,54 @@
-# Builds the Android APKs (arm64, arm32, x86_64 and universal) and uploads them as the
-# `android-apk` artifact. Run it from the Actions tab: "Android APK" -> Run workflow.
-# Android only. The same make target as build-android.yml, without signing or store upload.
+# Android only. Builds one .apk per CPU architecture and publishes each file as an asset of a
+# GitHub Release, so each one can be downloaded on its own (no zip).
+#
+# How to run:
+#   - Push a version tag, e.g. `git tag v5.9.15 && git push origin v5.9.15`, or
+#   - Actions tab -> "Android APK" -> Run workflow (optionally type a tag name).
+#
+# File names: hiddify-android-<version>-<abi>.apk, e.g. hiddify-android-5.9.15-arm64-v8a.apk
 name: Android APK
 
 on:
+  push:
+    tags:
+      - "v*"
   workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to create or update (for example v5.9.15). Empty uses the version in pubspec.yaml.
+        type: string
+        default: ""
 
 permissions:
   contents: read
 
 jobs:
-  apk:
-    name: Build APK
+  build:
+    name: Build APKs
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+      version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@v6
+
+      - name: Work out the version
+        id: version
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          tag="${INPUT_TAG:-}"
+          if [ -z "$tag" ] && [ "${GITHUB_REF_TYPE}" = "tag" ]; then tag="$REF_NAME"; fi
+          if [ -z "$tag" ]; then
+            tag="v$(sed -n 's/^version: *\([0-9.]*\).*/\1/p' pubspec.yaml)"
+          fi
+          version="${tag#v}"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "Building $tag (version $version)"
 
       - name: Free disk space
         run: |
@@ -41,17 +74,27 @@ jobs:
       - name: Build
         run: make android-apk-release
 
-      - name: Collect the APKs
+      - name: Rename and collect the APKs
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
         run: |
+          set -euo pipefail
           mkdir -p out
-          ls -R build/app/outputs
           apk=build/app/outputs/flutter-apk
-          cp $apk/*arm64-v8a*.apk out/Hiddify-Android-arm64.apk || echo "no arm64 apk"
-          cp $apk/*armeabi-v7a*.apk out/Hiddify-Android-arm7.apk || echo "no arm7 apk"
-          cp $apk/*x86_64*.apk out/Hiddify-Android-x86_64.apk || echo "no x64 apk"
-          cp $apk/app-release.apk out/Hiddify-Android-universal.apk || echo "no universal apk"
+          ls -R build/app/outputs
+          pick() { # $1 = glob, $2 = ABI label
+            local f
+            f=$(ls $apk/$1 2>/dev/null | head -n1 || true)
+            if [ -z "$f" ]; then echo "::error::no APK for $2"; exit 1; fi
+            cp "$f" "out/hiddify-android-${VERSION}-$2.apk"
+          }
+          pick '*arm64-v8a*.apk' arm64-v8a
+          pick '*armeabi-v7a*.apk' armeabi-v7a
+          pick '*x86_64*.apk' x86_64
+          pick 'app-release.apk' universal
+          ls -lh out
 
-      - name: Upload the APKs
+      - name: Upload the APKs to the run
         uses: actions/upload-artifact@v6
         with:
           name: android-apk
@@ -59,3 +102,39 @@ jobs:
           retention-days: 14
           compression-level: 0
           if-no-files-found: error
+
+  release:
+    name: Publish to GitHub Release
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ needs.build.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: Download the APKs
+        uses: actions/download-artifact@v6
+        with:
+          name: android-apk
+          path: out
+
+      - name: Create the release if missing
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release $TAG exists, uploading into it"
+          else
+            gh release create "$TAG" --title "Hiddify $TAG (Android)" --generate-notes --target "$GITHUB_SHA"
+          fi
+
+      - name: Upload each APK as its own asset
+        run: |
+          set -euo pipefail
+          gh release upload "$TAG" out/*.apk --clobber
+          gh release view "$TAG" --json assets --jq '.assets[].name'
