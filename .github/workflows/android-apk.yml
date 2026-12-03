@@ -1,0 +1,61 @@
+# Builds the Android APKs (arm64, arm32, x86_64 and universal) and uploads them as the
+# `android-apk` artifact. Run it from the Actions tab: "Android APK" -> Run workflow.
+# Android only. The same make target as build-android.yml, without signing or store upload.
+name: Android APK
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  apk:
+    name: Build APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
+
+      - name: Set up Java
+        uses: actions/setup-java@v5
+        with:
+          distribution: zulu
+          java-version: 17
+
+      - name: Set up the Android SDK
+        uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3.2.2
+        with:
+          packages: platform-tools
+
+      - uses: ./.github/actions/setup-flutter
+        with:
+          platform: android-apk
+          generated-code: false
+
+      - name: Build
+        run: make android-apk-release
+
+      - name: Collect the APKs
+        run: |
+          mkdir -p out
+          ls -R build/app/outputs
+          apk=build/app/outputs/flutter-apk
+          cp $apk/*arm64-v8a*.apk out/Hiddify-Android-arm64.apk || echo "no arm64 apk"
+          cp $apk/*armeabi-v7a*.apk out/Hiddify-Android-arm7.apk || echo "no arm7 apk"
+          cp $apk/*x86_64*.apk out/Hiddify-Android-x86_64.apk || echo "no x64 apk"
+          cp $apk/app-release.apk out/Hiddify-Android-universal.apk || echo "no universal apk"
+
+      - name: Upload the APKs
+        uses: actions/upload-artifact@v6
+        with:
+          name: android-apk
+          path: out
+          retention-days: 14
+          compression-level: 0
+          if-no-files-found: error
