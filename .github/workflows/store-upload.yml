@@ -123,14 +123,3 @@ jobs:
       # the rebuilt bundle is in this run
       run-id: ${{ inputs.rebuild-play-bundle && github.run_id || inputs.run-id }}
 
-  testflight:
-    if: inputs.testflight-ios || inputs.testflight-macos
-    uses: ./.github/workflows/testflight.yml
-    secrets: inherit
-    permissions:
-      actions: read
-      contents: write
-    with:
-      run-id: ${{ inputs.run-id }}
-      ios: ${{ inputs.testflight-ios }}
-      macos: ${{ inputs.testflight-macos }}

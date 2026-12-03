@@ -123,41 +123,6 @@ jobs:
       upload-symbols: ${{ inputs.tag-name != 'draft' }}
       build-number: ${{ needs.codegen.outputs.build-number }}
 
-  linux:
-    needs: codegen
-    uses: ./.github/workflows/build-linux.yml
-    secrets: inherit
-    permissions:
-      contents: read
-    with: *build-inputs
-
-  windows:
-    needs: codegen
-    uses: ./.github/workflows/build-windows.yml
-    secrets: inherit
-    permissions:
-      contents: read
-      # Azure Artifact Signing (OIDC) and the build provenance attestation
-      id-token: write
-      attestations: write
-    with: *build-inputs
-
-  macos:
-    needs: codegen
-    uses: ./.github/workflows/build-macos.yml
-    secrets: inherit
-    permissions:
-      contents: read
-    with: *build-inputs
-
-  ios:
-    needs: codegen
-    uses: ./.github/workflows/build-ios.yml
-    secrets: inherit
-    permissions:
-      contents: read
-    with: *build-inputs
-
   # ---- Publishing ----
 
   # The GitHub release of a version tag.
@@ -166,7 +131,7 @@ jobs:
   # answered 403 "Resource not accessible by integration" on the v5.2.0 run.
   release:
     if: inputs.upload-artifact && inputs.tag-name != 'draft'
-    needs: [codegen, test, android, linux, windows, macos, ios]
+    needs: [codegen, test, android]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -186,7 +151,7 @@ jobs:
     if: >-
       !cancelled() && inputs.upload-artifact && needs.test.result == 'success' &&
       (needs.release.result == 'success' || needs.release.result == 'skipped')
-    needs: [test, android, linux, windows, macos, ios, release]
+    needs: [test, android, release]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -222,17 +187,6 @@ jobs:
       tag-name: ${{ inputs.tag-name }}
       channel: ${{ inputs.channel }}
 
-  # Like the releases, it waits for every build, also those it does not upload.
-  testflight:
-    if: inputs.upload-artifact
-    needs: [codegen, test, android, linux, windows, macos, ios]
-    uses: ./.github/workflows/testflight.yml
-    secrets: inherit
-    permissions:
-      actions: read
-      # The ios-build/<version>/<build> tags
-      contents: write
-
   # ---- Caches ----
 
   # The jobs above cache the Flutter SDK and the pub packages (setup-flutter). Each job has
@@ -240,7 +194,7 @@ jobs:
   # is an older one - of an earlier Flutter version or pubspec.lock - and is removed. Not after
   # a failed or skipped job: its caches were not touched either.
   prune-caches:
-    needs: [codegen, test, android, linux, windows, macos, ios]
+    needs: [codegen, test, android]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
