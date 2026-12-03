@@ -91,7 +91,6 @@ class ConnectionButton extends HookConsumerWidget {
     final degraded = look == _Look.connected && (health?.degraded ?? false);
     final hopPending = look == _Look.connected && (health?.hopPending ?? false);
 
-    const buttonTheme = ConnectionButtonTheme.light;
     final today = DateTime.now();
     final button = _ConnectionButton(
       look: look,
@@ -128,13 +127,16 @@ class ConnectionButton extends HookConsumerWidget {
       buttonColor: switch (look) {
         _Look.connected when degraded => _degradedColor,
         // the traffic waits for the chain hop: still on its way
-        _Look.connected when hopPending => const Color(0xFF455FE9),
-        _Look.connected => buttonTheme.connectedColor!,
+        _Look.connected when hopPending => const Color(0xFFF59E0B),
+        // prototype: accentGreen when connected
+        _Look.connected => const Color(0xFF10B981),
         _Look.noProxies => const Color.fromARGB(255, 185, 176, 103),
-        _Look.failed => Colors.red,
+        // prototype: accentRed
+        _Look.failed => const Color(0xFFEF4444),
         // the logo's own blue while the connection is on its way
-        _Look.connecting || _Look.waiting || _Look.hotReloading || _Look.disconnecting => const Color(0xFF455FE9),
-        _ => buttonTheme.idleColor!,
+        // prototype: accentAmber while the connection is on its way, dark surface when idle
+        _Look.connecting || _Look.waiting || _Look.hotReloading || _Look.disconnecting => const Color(0xFFF59E0B),
+        _ => const Color(0xFF131822),
       },
       image: switch (look) {
         _Look.connected || _Look.noProxies || _Look.hotReloading => Assets.images.connectNorouz,
